@@ -1,7 +1,30 @@
-import gc
-
 import numpy as np
 import pandas as pd
+
+
+FEATURE_NAMES = [
+    'n_items', 'share_accessories', 'share_clothes', 'share_food',
+    'share_footwear', 'share_home', 'share_perfume_beauty', 'share_toys',
+    'avg_loyalty', 'median_loyalty', 'min_loyalty', 'max_loyalty',
+    'avg_discount', 'avg_price', 'median_price', 'min_price', 'max_item_price',
+    'std_price', 'max_price_share', 'n_categories', 'n_subcategories',
+    'share_dresses', 'share_socks_tights', 'share_underwear', 'share_jeans',
+    'share_tee_shirts_polos', 'share_sport_shoes', 'share_brand_4432',
+    'share_brand_3246', 'customer_past_buy_rate', 'customer_orders_14d',
+    'customer_buy_rate_14d', 'customer_orders_30d', 'customer_buy_rate_30d',
+    'customer_orders_90d', 'customer_buy_rate_90d', 'customer_orders_365d',
+    'customer_buy_rate_365d', 'customer_full_buyout_share_all',
+    'customer_partial_buyout_share_all', 'customer_zero_buyout_share_all',
+    'customer_full_buyout_share_14d', 'customer_partial_buyout_share_14d',
+    'customer_zero_buyout_share_14d', 'customer_full_buyout_share_30d',
+    'customer_partial_buyout_share_30d', 'customer_zero_buyout_share_30d',
+    'customer_full_buyout_share_90d', 'customer_item_buy_rate_all',
+    'customer_item_buy_rate_14d', 'customer_item_buy_rate_30d',
+    'customer_item_buy_rate_90d', 'customer_item_buy_rate_365d',
+    'total_price', 'repeat_item_share', 'customer_buy_rate_for_basket_mix',
+    'share_gender_women', 'min_brand_freq', 'relative_avg_price',
+    'relative_order_value', 'customer_zero_buyout_share_365d', 'min_category2_freq'
+]
 
 
 def build_order_table(orders):
@@ -17,18 +40,10 @@ def build_target(orders):
 
 
 def build_basket_features(orders, products, order_df):
-    basket_items = orders[['order_id', 'product_id']].merge(
-        products[['product_id', 'category', 'category2', 'brand']],
-        on='product_id', how='left', validate='many_to_one'
-    )
+    basket_items = orders[['order_id', 'product_id']].merge(products[['product_id', 'category', 'category2', 'brand']], on='product_id', how='left', validate='many_to_one')
 
     # Доли товаров каждой категории
-    category_shares = pd.crosstab(
-        index=basket_items['order_id'],
-        columns=basket_items['category'].fillna('UNKNOWN'),
-        normalize='index'
-    )
-
+    category_shares = pd.crosstab(basket_items['order_id'], basket_items['category'].fillna('UNKNOWN'), normalize='index')
     category_shares.columns = ['share_' + category.lower().replace(' & ', '_') for category in category_shares.columns]
 
     category_features = [
@@ -70,7 +85,7 @@ def build_basket_features(orders, products, order_df):
     for name in price_features:
         model_df[name] = model_df['order_id'].map(price_by_order[name])
 
-    # Количество различных категорий и подкатегорий
+    # Количество категорий и подкатегорий
     diversity_by_order = basket_items.groupby('order_id').agg(
         n_categories=('category', 'nunique'),
         n_subcategories=('category2', 'nunique')
@@ -109,14 +124,7 @@ def totals_at(history_dates, daily, columns, days_back=0):
     dates = history_dates[['order_id', 'customer_id', 'cutoff']].copy()
     dates['cutoff'] -= pd.Timedelta(days=days_back)
 
-    matched = pd.merge_asof(
-        dates.sort_values('cutoff'),
-        daily.sort_values('order_date'),
-        left_on='cutoff',
-        right_on='order_date',
-        by='customer_id',
-        direction='backward'
-    )
+    matched = pd.merge_asof(dates.sort_values('cutoff'), daily.sort_values('order_date'), left_on='cutoff', right_on='order_date', by='customer_id', direction='backward')
 
     return matched.set_index('order_id')[columns].fillna(0)
 
@@ -124,7 +132,7 @@ def totals_at(history_dates, daily, columns, days_back=0):
 def build_customer_features(orders, model_df):
     window_days = [14, 30, 90, 365]
 
-    # Используем только заказы с известными результатами выкупа
+    # Заказы с известными результатами выкупа
     target_stats = orders.groupby('order_id')['shipped'].agg(['mean', 'count', 'size'])
     known_target = target_stats.loc[target_stats['count'] == target_stats['size'], 'mean']
 
@@ -132,7 +140,6 @@ def build_customer_features(orders, model_df):
     order_df['buy_rate'] = order_df['order_id'].map(known_target)
     past_orders = order_df.dropna(subset=['buy_rate']).copy()
 
-    # Последняя разрешённая дата истории для каждого заказа
     history_dates = order_df[['order_id', 'customer_id', 'order_date']].copy()
     history_dates['cutoff'] = (history_dates['order_date'] - pd.Timedelta(days=14)).astype('datetime64[ns]')
 
@@ -156,7 +163,6 @@ def build_customer_features(orders, model_df):
     # Количество заказов и средний выкуп по окнам
     for days in window_days:
         recent = at_cutoff - totals_at(history_dates, daily, columns, days)
-
         count = recent['total_orders'].astype(int)
         mean_buy_rate = recent['total_buy_rate'] / count.where(count > 0)
 
@@ -165,7 +171,6 @@ def build_customer_features(orders, model_df):
 
     # Полный, частичный и нулевой выкуп
     buyout = past_orders.copy()
-
     buyout['full'] = buyout['buy_rate'] == 1
     buyout['partial'] = (buyout['buy_rate'] > 0) & (buyout['buy_rate'] < 1)
     buyout['zero'] = buyout['buy_rate'] == 0
@@ -179,7 +184,7 @@ def build_customer_features(orders, model_df):
 
     counts_at_cutoff = totals_at(history_dates, daily_buyout, buyout_types)
 
-    for period in ['all', 14, 30, 90]:
+    for period in ['all', 14, 30, 90, 365]:
         if period == 'all':
             counts = counts_at_cutoff
             suffix = 'all'
@@ -191,6 +196,8 @@ def build_customer_features(orders, model_df):
 
         for kind in buyout_types:
             if period == 90 and kind != 'full':
+                continue
+            if period == 365 and kind != 'zero':
                 continue
 
             name = f'customer_{kind}_buyout_share_{suffix}'
@@ -227,200 +234,108 @@ def build_customer_features(orders, model_df):
     return model_df
 
 
-def history_counts_at(query, daily, days_back):
-    lookup = query.copy()
-    lookup['cutoff'] = lookup['day'] - pd.Timedelta(days=days_back)
+def build_extra_features(orders, products, model_df):
+    orders_by_id = model_df.set_index('order_id')
 
-    matched = pd.merge_asof(
-        lookup.sort_values('cutoff', kind='stable'),
-        daily.rename(columns={'day': 'known_day'}).sort_values('known_day', kind='stable'),
-        by='key', left_on='cutoff', right_on='known_day', direction='backward'
-    )
+    item_details = orders[['order_id', 'customer_id', 'order_date', 'product_id', 'product_price', 'shipped']].merge(products[['product_id', 'brand', 'category', 'category2', 'gender_product']], on='product_id', how='left', validate='many_to_one')
 
-    return matched.sort_values('row')[['n', 'k']].reset_index(drop=True).fillna(0)
+    by_order = item_details.groupby('order_id')
+    extra = pd.DataFrame(index=orders_by_id.index)
 
+    # Дополнительные признаки корзины
+    extra['total_price'] = by_order['product_price'].sum().astype('float32')
+    extra['repeat_item_share'] = (orders_by_id['n_items'] - by_order['product_id'].nunique().astype('float32')) / orders_by_id['n_items']
 
-def position_history(research_items, platform_buy_rate, keys, windows, include_all=False):
-    if len(keys) == 1:
-        key = pd.factorize(research_items[keys[0]], sort=False)[0].astype('int32')
+    gender_shares = pd.crosstab(item_details['order_id'], item_details['gender_product'], normalize='index')
+
+    if 'WOMEN' in gender_shares.columns:
+        extra['share_gender_women'] = gender_shares['WOMEN']
     else:
-        key = research_items.groupby(keys, sort=False, dropna=False, observed=True).ngroup().to_numpy(dtype='int32')
+        extra['share_gender_women'] = 0.0
 
-    positions = pd.DataFrame({
-        'key': key, 'day': research_items['day'], 'shipped': research_items['shipped']
-    })
+    print('дополнительные признаки корзины')
 
-    daily = positions.groupby(['key', 'day'], sort=False, observed=True).agg(
-        n=('shipped', 'count'),
-        k=('shipped', 'sum')
-    ).reset_index().sort_values(['key', 'day'], kind='stable').reset_index(drop=True)
+    # Историческая популярность брендов и подкатегорий
+    item_details['order_day'] = item_details['order_date'].dt.normalize()
+    items_per_day = item_details.groupby('order_day').size().sort_index()
+    items_before_day = items_per_day.cumsum() - items_per_day
 
-    daily[['n', 'k']] = daily.groupby('key', sort=False)[['n', 'k']].cumsum()
-    daily['row'] = np.arange(len(daily), dtype='int32')
+    for col in ['brand', 'category2']:
+        daily_counts = item_details.groupby([col, 'order_day'], observed=True).size().reset_index(name='count_today').sort_values([col, 'order_day'])
 
-    query = daily[['key', 'day', 'row']]
+        count_before_day = daily_counts.groupby(col, observed=True)['count_today'].cumsum() - daily_counts['count_today']
+        total_before_day = daily_counts['order_day'].map(items_before_day)
 
-    mapping = positions[['key', 'day']].merge(
-        query, on=['key', 'day'], how='left', validate='many_to_one'
-    )['row'].to_numpy(dtype='int32')
+        daily_counts['frequency'] = (count_before_day / total_before_day.where(total_before_day > 0)).fillna(0)
 
-    at_cutoff = history_counts_at(query, daily[['key', 'day', 'n', 'k']], 14)
-    prior = daily['day'].map(platform_buy_rate).to_numpy()
+        item_frequency = item_details[['order_id', 'order_day', col]].merge(daily_counts[[col, 'order_day', 'frequency']], on=[col, 'order_day'], how='left', validate='many_to_one')
 
-    result = pd.DataFrame({'order_id': research_items['order_id'].to_numpy()})
-    periods = (['all'] if include_all else []) + list(windows)
+        extra[f'min_{col}_freq'] = item_frequency.groupby('order_id')['frequency'].min()
 
-    for period in periods:
-        if period == 'all':
-            counts = at_cutoff
-            suffix = 'all'
-        else:
-            before_window = history_counts_at(query, daily[['key', 'day', 'n', 'k']], 14 + period)
-            counts = at_cutoff - before_window
-            suffix = f'{period}d'
+    print('популярность брендов и подкатегорий')
 
-        n = counts['n'].to_numpy()
-        k = counts['k'].to_numpy()
-        rate = np.divide(k, n, out=np.full(len(n), np.nan), where=n > 0)
-        smooth = (k + 20 * prior) / (n + 20)
+    # Сравнение цен с историей клиента
+    history_orders = orders_by_id[['customer_id', 'order_date', 'n_items']].copy()
+    history_orders['order_date'] = history_orders['order_date'].dt.normalize().astype('datetime64[ns]')
+    history_orders['order_price'] = extra['total_price']
 
-        result[f'rate_{suffix}'] = rate.astype('float32')[mapping]
-        result[f'count_{suffix}'] = n.astype('float32')[mapping]
-        result[f'smooth_{suffix}'] = smooth.astype('float32')[mapping]
-        result[f'cold_{suffix}'] = (n == 0).astype('float32')[mapping]
+    daily = history_orders.groupby(['customer_id', 'order_date'], as_index=False).agg(
+        n_orders=('n_items', 'size'),
+        n_items=('n_items', 'sum'),
+        price_sum=('order_price', 'sum')
+    ).sort_values(['customer_id', 'order_date'])
 
-    return result
+    columns = ['n_orders', 'n_items', 'price_sum']
+    daily[columns] = daily.groupby('customer_id')[columns].cumsum()
 
+    history_dates = history_orders.reset_index()[['order_id', 'customer_id', 'order_date']]
+    history_dates['cutoff'] = history_dates['order_date'] - pd.Timedelta(days=14)
 
-def build_product_history_features(orders, products, model_df):
+    known = totals_at(history_dates, daily, columns)
 
-    product_meta = products[['product_id', 'brand', 'category', 'category2']].copy()
+    usual_price = (known['price_sum'] / known['n_items'].where(known['n_items'] > 0)).astype('float32')
+    usual_order_value = known['price_sum'].astype('float32') / known['n_orders'].astype('float32').where(known['n_orders'] > 0)
 
-    for col in ['brand', 'category', 'category2']:
-        product_meta[col] = pd.factorize(product_meta[col], sort=False)[0].astype('int32')
+    extra['relative_avg_price'] = orders_by_id['avg_price'] / usual_price.where(usual_price > 0)
+    extra['relative_order_value'] = extra['total_price'] / usual_order_value.where(usual_order_value > 0)
 
-    research_items = orders[['order_id', 'customer_id', 'order_date', 'product_id', 'shipped']].merge(
-        product_meta, on='product_id', how='left', validate='many_to_one'
-    )
+    print('история цен клиента')
 
-    for col in ['brand', 'category', 'category2']:
-        research_items[col] = research_items[col].fillna(-1).astype('int32')
+    # Выкуп клиента с учетом состава корзины
+    history_dates = model_df[['order_id', 'customer_id', 'order_date']].copy()
+    history_dates['cutoff'] = (history_dates['order_date'] - pd.Timedelta(days=14)).astype('datetime64[ns]')
 
-    research_items['day'] = pd.to_datetime(research_items.pop('order_date')).dt.normalize().astype('datetime64[ns]')
-    research_items['shipped'] = research_items['shipped'].astype('float32')
+    known_items = item_details[item_details['shipped'].notna()]
+    overall_buy_rate = orders_by_id['customer_item_buy_rate_all']
+    mix_buy_rate = overall_buy_rate.copy()
 
-    new_features = pd.DataFrame(index=model_df['order_id'])
-    new_features.index.name = 'order_id'
+    categories = ['CLOTHES', 'FOOTWEAR', 'ACCESSORIES', 'PERFUME & BEAUTY', 'HOME', 'TOYS', 'FOOD']
 
-    # Глобальный исторический buy rate для сглаживания
-    platform_daily = research_items.groupby('day', sort=True).agg(
-        n=('shipped', 'count'), k=('shipped', 'sum')
-    ).cumsum().reset_index()
+    for category in categories:
+        items = known_items[known_items['category'] == category]
 
-    platform_dates = pd.DataFrame({'day': sorted(research_items['day'].unique())})
-    platform_dates['cutoff'] = platform_dates['day'] - pd.Timedelta(days=14)
+        daily = items.groupby(['customer_id', 'order_date'], as_index=False).agg(
+            n_items=('shipped', 'size'),
+            n_bought=('shipped', 'sum')
+        )
 
-    platform_known = pd.merge_asof(
-        platform_dates,
-        platform_daily.rename(columns={'day': 'known_day'}),
-        left_on='cutoff', right_on='known_day', direction='backward'
-    ).set_index('day')
+        daily['order_date'] = daily['order_date'].astype('datetime64[ns]')
+        daily = daily.sort_values(['customer_id', 'order_date'])
 
-    platform_buy_rate = (platform_known['k'] / platform_known['n'].where(platform_known['n'] > 0)).fillna(0.5)
+        columns = ['n_items', 'n_bought']
+        daily[columns] = daily.groupby('customer_id')[columns].cumsum()
 
-    # История товара
-    product_history = position_history(research_items, platform_buy_rate, ['product_id'], [30, 90], include_all=True)
-    product_history_by_order = product_history.groupby('order_id', sort=False)
+        counts = totals_at(history_dates, daily, columns)
+        category_buy_rate = (counts['n_bought'] / counts['n_items'].where(counts['n_items'] > 0)).astype('float32')
 
-    new_features['product_buy_rate_mean'] = product_history_by_order['rate_all'].mean()
-    new_features['product_buy_rate_min'] = product_history_by_order['rate_all'].min()
-    new_features['product_buy_rate_max'] = product_history_by_order['rate_all'].max()
-    new_features['product_hist_count_mean'] = product_history_by_order['count_all'].mean()
-    new_features['product_hist_count_min'] = product_history_by_order['count_all'].min()
-    new_features['product_buy_rate_smooth_mean'] = product_history_by_order['smooth_all'].mean()
-    new_features['product_buy_rate_smooth_min'] = product_history_by_order['smooth_all'].min()
-    new_features['product_buy_rate_smooth_max'] = product_history_by_order['smooth_all'].max()
-    new_features['product_cold_share'] = product_history_by_order['cold_all'].mean()
+        name = category.lower().replace(' & ', '_')
+        mix_buy_rate = mix_buy_rate + orders_by_id[f'share_{name}'] * (category_buy_rate - overall_buy_rate).fillna(0)
 
-    new_features['product_buy_rate_30d_mean'] = product_history_by_order['rate_30d'].mean()
-    new_features['product_hist_count_30d_mean'] = product_history_by_order['count_30d'].mean()
-    new_features['product_buy_rate_smooth_30d_mean'] = product_history_by_order['smooth_30d'].mean()
-    new_features['product_cold_share_30d'] = product_history_by_order['cold_30d'].mean()
+    extra['customer_buy_rate_for_basket_mix'] = mix_buy_rate
 
-    new_features['product_buy_rate_90d_mean'] = product_history_by_order['rate_90d'].mean()
-    new_features['product_hist_count_90d_mean'] = product_history_by_order['count_90d'].mean()
-    new_features['product_buy_rate_smooth_90d_mean'] = product_history_by_order['smooth_90d'].mean()
-    new_features['product_cold_share_90d'] = product_history_by_order['cold_90d'].mean()
+    print('выкуп с учетом состава корзины')
 
-    del product_history_by_order, product_history
-    gc.collect()
-    print('история товаров')
-
-    # История бренда
-    brand_history = position_history(research_items, platform_buy_rate, ['brand'], [30], include_all=True)
-    brand_history_by_order = brand_history.groupby('order_id', sort=False)
-
-    new_features['brand_buy_rate_mean'] = brand_history_by_order['rate_all'].mean()
-    new_features['brand_buy_rate_min'] = brand_history_by_order['rate_all'].min()
-    new_features['brand_buy_rate_max'] = brand_history_by_order['rate_all'].max()
-    new_features['brand_hist_count_mean'] = brand_history_by_order['count_all'].mean()
-    new_features['brand_hist_count_min'] = brand_history_by_order['count_all'].min()
-    new_features['brand_buy_rate_smooth_mean'] = brand_history_by_order['smooth_all'].mean()
-    new_features['brand_buy_rate_smooth_min'] = brand_history_by_order['smooth_all'].min()
-    new_features['brand_buy_rate_smooth_max'] = brand_history_by_order['smooth_all'].max()
-    new_features['brand_cold_share'] = brand_history_by_order['cold_all'].mean()
-
-    new_features['brand_buy_rate_30d_mean'] = brand_history_by_order['rate_30d'].mean()
-    new_features['brand_hist_count_30d_mean'] = brand_history_by_order['count_30d'].mean()
-    new_features['brand_buy_rate_smooth_30d_mean'] = brand_history_by_order['smooth_30d'].mean()
-    new_features['brand_cold_share_30d'] = brand_history_by_order['cold_30d'].mean()
-
-    del brand_history_by_order, brand_history
-    gc.collect()
-    print('история брендов')
-
-    # История категории
-    category_history = position_history(research_items, platform_buy_rate, ['category'], [7, 90], include_all=False)
-    category_history_by_order = category_history.groupby('order_id', sort=False)
-
-    new_features['category_buy_rate_7d_mean'] = category_history_by_order['rate_7d'].mean()
-    new_features['category_hist_count_7d_mean'] = category_history_by_order['count_7d'].mean()
-    new_features['category_buy_rate_smooth_7d_mean'] = category_history_by_order['smooth_7d'].mean()
-    new_features['category_cold_share_7d'] = category_history_by_order['cold_7d'].mean()
-
-    new_features['category_buy_rate_90d_mean'] = category_history_by_order['rate_90d'].mean()
-    new_features['category_hist_count_90d_mean'] = category_history_by_order['count_90d'].mean()
-    new_features['category_buy_rate_smooth_90d_mean'] = category_history_by_order['smooth_90d'].mean()
-    new_features['category_cold_share_90d'] = category_history_by_order['cold_90d'].mean()
-
-    del category_history_by_order, category_history
-    gc.collect()
-    print('история категорий')
-
-    # История клиента по категории
-    customer_category_history = position_history(research_items, platform_buy_rate, ['customer_id', 'category'], [90], include_all=False)
-    customer_category_history_by_order = customer_category_history.groupby('order_id', sort=False)
-
-    new_features['customer_category_buy_rate_90d_mean'] = customer_category_history_by_order['rate_90d'].mean()
-    new_features['customer_category_hist_count_90d_mean'] = customer_category_history_by_order['count_90d'].mean()
-    new_features['customer_category_buy_rate_smooth_90d_mean'] = customer_category_history_by_order['smooth_90d'].mean()
-    new_features['customer_category_cold_share_90d'] = customer_category_history_by_order['cold_90d'].mean()
-
-    del customer_category_history_by_order, customer_category_history
-    gc.collect()
-    print('история клиентов по категориям')
-
-    # Концентрация корзины (HHI)
-    research_basket_size = research_items.groupby('order_id').size()
-
-    for col in ['product_id', 'brand', 'category', 'category2']:
-        counts = research_items.groupby(['order_id', col], observed=True, dropna=False).size()
-        shares = counts / counts.index.get_level_values('order_id').map(research_basket_size).to_numpy()
-        new_features[f'basket_{col}_hhi'] = shares.pow(2).groupby(level=0).sum()
-
-    print('концентрация корзины')
-
-    return model_df.join(new_features, on='order_id', validate='one_to_one')
+    return model_df.join(extra, on='order_id', validate='one_to_one')
 
 
 def build_features(orders, products):
@@ -432,10 +347,14 @@ def build_features(orders, products):
     model_df = build_customer_features(orders, model_df)
     print('история клиента')
 
-    model_df = build_product_history_features(orders, products, model_df)
-    print('все признаки готовы')
+    history_features = [col for col in model_df.columns if col not in ['order_id', 'customer_id', 'order_date', 'n_items']]
+    model_df[history_features] = model_df[history_features].astype('float32')
 
-    feature_names = [col for col in model_df.columns if col not in ['order_id', 'customer_id', 'order_date']]
-    model_df[feature_names] = model_df[feature_names].replace([np.inf, -np.inf], np.nan).astype('float32')
+    model_df = build_extra_features(orders, products, model_df)
+
+    model_df = model_df[['order_id', 'customer_id', 'order_date'] + FEATURE_NAMES]
+    model_df[FEATURE_NAMES] = model_df[FEATURE_NAMES].replace([np.inf, -np.inf], np.nan).astype('float32')
+
+    print('все признаки готовы')
 
     return model_df

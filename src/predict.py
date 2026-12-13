@@ -1,4 +1,3 @@
-import json
 import numpy as np
 import pandas as pd
 
@@ -8,13 +7,9 @@ from src.features import build_features
 
 def predict_model(model_df, artifacts_dir):
     model = CatBoostRegressor()
-    model.load_model(str(artifacts_dir / 'model.cbm'))
+    model.load_model(str(artifacts_dir / 'catboost_selected.cbm'))
 
-    with open(artifacts_dir / 'model_info.json', encoding='utf-8') as file:
-        model_info = json.load(file)
-
-    feature_names = model_info['features']
-    predictions = model.predict(model_df[feature_names])
+    predictions = model.predict(model_df[model.feature_names_])
     predictions = np.clip(predictions, 0, 1)
 
     result = model_df[['order_id']].copy()

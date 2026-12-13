@@ -10,13 +10,14 @@ from src.predict import predict_model
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('mode', choices=['train', 'predict'])
+    parser.add_argument('--task-type', choices=['CPU', 'GPU'], default='CPU')
     args = parser.parse_args()
 
     root_dir = Path(__file__).resolve().parent
     data_dir = root_dir / 'data'
     artifacts_dir = root_dir / 'artifacts'
 
-    features_path = data_dir / 'features.parquet'
+    features_path = data_dir / 'features_selected.parquet'
 
     if features_path.exists():
         model_df = pd.read_parquet(features_path)
@@ -32,7 +33,7 @@ def main():
     if args.mode == 'train':
         orders = pd.read_parquet(data_dir / 'project_orders.parquet', columns=['order_id', 'shipped'])
         model_df['buy_rate'] = model_df['order_id'].map(build_target(orders))
-        train_model(model_df, artifacts_dir)
+        train_model(model_df, artifacts_dir, task_type=args.task_type)
 
     elif args.mode == 'predict':
         test_df = model_df[model_df['order_date'] >= pd.Timestamp('2022-01-15')]

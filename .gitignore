@@ -12,3 +12,6 @@ data/*.parquet
 
 artifacts/*.cbm
 catboost_info/
+
+data/*
+!data/.gitkeep
