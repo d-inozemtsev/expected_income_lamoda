@@ -1,12 +1,17 @@
+
 .venv/
-venv/
 
 __pycache__/
-*.py[cod]
+*.pyc
+
 .ipynb_checkpoints/
 
-data/
-*.parquet
-
-.env
 .DS_Store
+
+data/*.parquet
+
+artifacts/*.cbm
+catboost_info/
+
+data/*
+!data/.gitkeep
