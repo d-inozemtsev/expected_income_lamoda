@@ -5,16 +5,13 @@ from src.features import FEATURE_NAMES
 
 
 MODEL_PARAMS = {
-    'depth': 12,
-    'iterations': 2600,
-    'learning_rate': 0.016048401233119448,
-    'l2_leaf_reg': 38.796142160589355,
-    'bootstrap_type': 'Bayesian',
-    'bagging_temperature': 0.8959002604256263,
+    'depth': 10,
+    'iterations': 2000,
+    'learning_rate': 0.01944051876,
+    'l2_leaf_reg': 13.30858007,
     'loss_function': 'MAE',
     'random_seed': 42,
     'metric_period': 5,
-    'thread_count': 4,
     'allow_writing_files': False
 }
 
@@ -23,7 +20,8 @@ def train_model(model_df, artifacts_dir, task_type='CPU'):
     test_start = pd.Timestamp('2022-01-15')
     train_cutoff = test_start - pd.Timedelta(days=14)
 
-    train_mask = model_df['order_date'] <= train_cutoff
+    dates = pd.to_datetime(model_df['order_date']).dt.normalize()
+    train_mask = dates <= train_cutoff
 
     X_train = model_df.loc[train_mask, FEATURE_NAMES]
     y_train = model_df.loc[train_mask, 'buy_rate']

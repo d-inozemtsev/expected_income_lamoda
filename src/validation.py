@@ -7,7 +7,7 @@ from src.features import FEATURE_NAMES
 
 
 def temporal_folds(data):
-    dates = pd.to_datetime(data['order_date']).dt.normalize()
+    dates = pd.to_datetime(data['order_date'])
     val_months = pd.date_range('2021-09-01', '2021-12-01', freq='MS')
 
     for start in val_months:
